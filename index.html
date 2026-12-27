@@ -31,6 +31,13 @@ button.link{border:0;background:none;color:var(--mut);padding:4px;font-size:14px
 progress{width:100%;height:8px;accent-color:var(--acc)}
 .who{background:var(--soft);border-radius:8px;padding:2px 10px;font-size:14px}
 #editBox:not([open]){display:none}
+#party{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;overflow:hidden;padding:16px}
+#party span{position:absolute;top:-50px;animation:fall 3.5s linear infinite}
+#party .card{white-space:pre-line;position:relative;max-width:340px;text-align:center;font-size:22px;color:var(--fg)}
+@keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#party span{animation:none;top:8%}}
+#toasts{position:fixed;top:12px;left:16px;right:16px;z-index:30;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+#toasts div{background:var(--acc);color:var(--onacc);border-radius:12px;padding:10px 16px}
 </style>
 </head>
 <body>
@@ -104,8 +111,9 @@ function setCount(task,n){
   const now=mine.c[task.id]>=(task.target||1);
   if(now&&!was)mine.t[task.id]=Date.now();
   if(!now)delete mine.t[task.id];
+  save();
   if(task.id==='quran'&&tasks()[0].title.includes('جز')&&now!==was){me.read=Math.max(0,(me.read||0)+(now?1:-1));db.collection('people').doc(uid).set(me).catch(fail)}
-  render();save();
+  render();
 }
 const earliest=list=>list.filter(x=>x.at).sort((a,b)=>a.at-b.at)[0];
 function render(){
@@ -130,6 +138,7 @@ function render(){
     return {id,name:people[id].name,read:people[id].read||0,l,done,at:done===all.length?Math.max(...all.map(t=>l.t[t.id])):0};
   }).sort((a,b)=>(b.id===uid)-(a.id===uid));
   const win=earliest(rows);
+  party(rows,all);
   $('sum').replaceChildren(...rows.map(r=>el('div',{className:'card'},
     el('h2',{textContent:r.name+(r.id===uid?' (أنتِ)':'')}),
     el('div',{className:'big',textContent:r.done+' / '+all.length}),
@@ -202,6 +211,49 @@ for(const [v,label,icon] of COLORS){
 }
 let saved;try{saved=localStorage.getItem('wirdna-color')}catch(e){}
 setColor(saved||'pink');
+</script>
+<script>
+// الاحتفال والتنبيهات
+const DUAS=['هنيئًا لكِ وِرْدٌ أتممتِه، جعله الله شاهدًا لكِ','تقبّل الله منكِ، وزادكِ نورًا','جعله الله في ميزان حسناتكِ','شرح الله صدركِ، ويسّر أمركِ','رفع الله قدركِ، وكتب لكِ أجرًا لا ينقطع','غفر الله لكِ، وفتح لكِ أبوابَ رحمته','جعلكِ الله من أهل القرآن وخاصّته'];
+const RIFQA=['يدٌ بيد بلغتما، جمعكما الله في ظلّه كما جمعكما على ذكره','تسابقتما إلى الخير، فهنيئًا للسابقةِ واللاحقة','أدام الله بينكما ودًّا أساسُه طاعتُه'];
+const keep=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
+let queue=[],showing=false,seenDay='',seen=new Set();
+function nextParty(){
+  if(showing||!queue.length)return;showing=true;
+  const [icons,text]=queue.shift();
+  const box=document.createElement('div');box.id='party';
+  for(let i=0;i<40;i++){
+    const f=document.createElement('span');f.textContent=icons[i%icons.length];
+    f.style.cssText='left:'+Math.random()*95+'%;animation-delay:'+Math.random()*2+'s;font-size:'+(18+Math.random()*20)+'px';
+    box.append(f);
+  }
+  const card=document.createElement('div');card.className='card';
+  const p=document.createElement('p');p.textContent=text;
+  const b=document.createElement('button');b.className='main';b.textContent='آمين 🤍';
+  b.onclick=()=>{box.remove();showing=false;nextParty()};
+  card.append(p,b);box.append(card);document.body.append(box);
+}
+function toast(text){
+  let wrap=document.getElementById('toasts');
+  if(!wrap){wrap=document.createElement('div');wrap.id='toasts';document.body.append(wrap)}
+  const t=document.createElement('div');t.textContent=text;wrap.append(t);setTimeout(()=>t.remove(),6000);
+}
+function party(rows,all){
+  const first=seenDay!==day;if(first){seenDay=day;seen=new Set()}
+  // تنبيه عند إتمام صديقتكِ لمهمة
+  for(const r of rows){
+    if(r.id===uid)continue;
+    for(const t of all){
+      const k=r.id+'|'+t.id;
+      if(r.l.t[t.id]&&!seen.has(k)){seen.add(k);if(!first)toast('✨ '+r.name+' أتمّت: '+t.title)}
+    }
+  }
+  const n=Math.floor(Date.parse(day)/864e5);
+  const once=(key,icons,text)=>{if(keep(key)===day)return;keep(key,day);queue.push([icons,text])};
+  const mineRow=rows.find(r=>r.id===uid);
+  if(mineRow&&mineRow.at)once('wirdna-flower',['🌸','🌷','🌺'],DUAS[n%DUAS.length]+'\n\n'+RIFQA[n%RIFQA.length]);
+  nextParty();
+}
 </script>
 </body>
 </html>
