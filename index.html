@@ -30,6 +30,7 @@ button.link{border:0;background:none;color:var(--mut);padding:4px;font-size:14px
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 progress{width:100%;height:8px;accent-color:var(--acc)}
 .who{background:var(--soft);border-radius:8px;padding:2px 10px;font-size:14px}
+#editBox:not([open]){display:none}
 </style>
 </head>
 <body>
@@ -48,6 +49,14 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 <p class="mut">يبدأ اليوم الجديد في الساعة الرابعة فجرًا، ليُحتسب قيام الليل بعد منتصفه ضمن اليوم نفسه.</p>
 </div>
 </main>
+<dialog id="editBox" class="card" dir="rtl" style="width:min(340px,90vw);color:var(--fg)">
+<form id="editForm" style="display:flex;flex-direction:column;gap:10px">
+<h2>تعديل المهمة</h2>
+<label for="et">اسم المهمة</label><input id="et" maxlength="60" required>
+<label for="eg">العدد المطلوب (اتركيه فارغًا إن لم يكن لها عدد)</label><input id="eg" type="number" min="1" max="100000">
+<button class="main">حفظ</button><button type="button" id="cancel">إلغاء</button>
+</form>
+</dialog>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
@@ -66,7 +75,10 @@ const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(t
 let db,uid,people={},custom=[],logs=[],mine=null,me=null,day='',unsub,ready={},dirty=false,busy=false,asking='';
 const dayKey=()=>{const d=new Date(Date.now()-4*36e5);return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')};
 const time=ms=>new Date(ms).toLocaleTimeString('ar-SA',{hour:'numeric',minute:'2-digit'});
-const tasks=()=>BASE.concat(custom);
+// المهمة الأساسية المعدّلة تنحفظ بنفس رقمها وتحل محل الأصلية
+const tasks=()=>BASE.map(b=>custom.find(c=>c.id===b.id)||b).concat(custom.filter(c=>!BASE.some(b=>b.id===c.id)));
+let editing=null;
+function openEdit(t){editing=t;$('et').value=t.title;$('eg').value=t.target||'';$('editBox').showModal()}
 const say=t=>{$('msg').textContent=t;$('msg').hidden=!t};
 const fail=e=>say(e&&e.code==='permission-denied'?'رفضت قاعدة البيانات الطلب. تأكدي من إعداد Rules في Firebase.':'تعذّر الحفظ أو التحميل. تأكدي من اتصال الإنترنت وأعيدي فتح الصفحة.');
 function watch(){
@@ -92,7 +104,7 @@ function setCount(task,n){
   const now=mine.c[task.id]>=(task.target||1);
   if(now&&!was)mine.t[task.id]=Date.now();
   if(!now)delete mine.t[task.id];
-  if(task.id==='quran'&&now!==was){me.read=Math.max(0,(me.read||0)+(now?1:-1));db.collection('people').doc(uid).set(me).catch(fail)}
+  if(task.id==='quran'&&tasks()[0].title.includes('جز')&&now!==was){me.read=Math.max(0,(me.read||0)+(now?1:-1));db.collection('people').doc(uid).set(me).catch(fail)}
   render();save();
 }
 const earliest=list=>list.filter(x=>x.at).sort((a,b)=>a.at-b.at)[0];
@@ -103,6 +115,15 @@ function render(){
   if($('msg').textContent==='جاري التحميل…')say('');
   if(!me)return;
   const all=tasks();
+  // إذا تغير العدد المطلوب نعيد حساب الإنجاز
+  let changed=false;
+  for(const t of all){
+    if(!t.target)continue;
+    const has=(mine.c[t.id]||0)>=t.target;
+    if(has&&!mine.t[t.id]){mine.t[t.id]=Date.now();changed=true}
+    if(!has&&mine.t[t.id]){delete mine.t[t.id];changed=true}
+  }
+  if(changed)save();
   const rows=Object.keys(people).map(id=>{
     const l=id===uid?mine:logs.find(x=>x.uid===id)||{t:{}};
     const done=all.filter(t=>l.t[t.id]).length;
@@ -129,6 +150,7 @@ function render(){
     const marks=rows.map(r=>({r,at:r.l.t[t.id]}));const f=earliest(marks);
     card.append(el('div',{className:'row'},...marks.map(m=>el('span',{className:'who'+(m===f?' first':''),textContent:(m===f?'🥇 ':'')+m.r.name+': '+(m.at?'✓ '+time(m.at):t.target?(m.r.l.c?.[t.id]||0)+' / '+t.target:'لم تُتمّ بعد')}))));
     if(t.id==='quran')card.append(el('div',{className:'row mut'},'تعديل رقم الجزء:',...[[-1,'السابق'],[1,'التالي']].map(([d,l])=>btn(l,()=>{me.read=Math.max(0,(me.read||0)+d);db.collection('people').doc(uid).set(me).catch(fail);render()},'link'))));
+    card.append(btn('✏️ تعديل المهمة',()=>openEdit(t),'link'));
     if(t.at)card.append(btn(asking===t.id?'ستُحذف لديكنّ جميعًا، اضغطي للتأكيد':'حذف المهمة',()=>{if(asking===t.id)db.collection('tasks').doc(t.id).delete().catch(fail);else{asking=t.id;render()}},'link'));
     return card;
   }));
@@ -140,6 +162,12 @@ $('nameForm').onsubmit=e=>{
   watch();render();
 };
 $('copy').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>$('copy').textContent='تم النسخ ✓',()=>say('انسخي الرابط المكتوب أسفل الزر.'));
+$('editForm').onsubmit=e=>{
+  e.preventDefault();const title=$('et').value.trim();if(!title)return;
+  db.collection('tasks').doc(editing.id).set({title,target:Math.max(0,parseInt($('eg').value)||0),at:editing.at||0}).catch(fail);
+  $('editBox').close();
+};
+$('cancel').onclick=()=>$('editBox').close();
 $('add').onsubmit=e=>{e.preventDefault();const title=$('tt').value.trim();if(!title)return;db.collection('tasks').add({title,target:Math.max(0,parseInt($('tg').value)||0),at:Date.now()}).then(()=>$('add').reset(),fail)};
 // نحفظ الاسم ورمز الغرفة في الجهاز
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
