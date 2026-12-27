@@ -153,8 +153,11 @@ function render(){
     if(t.target){
       card.append(el('div',{className:'row'},el('span',{className:'big',textContent:n}),el('span',{className:'mut',textContent:'من '+t.target})),el('progress',{max:t.target,value:Math.min(n,t.target)}),
         el('div',{className:'row'},btn('+1',()=>setCount(t,n+1),'main'),btn('+10',()=>setCount(t,n+10)),btn('+100',()=>setCount(t,n+100)),
-          done?'':btn('✓ أتممتُه',()=>setCount(t,t.target)),btn('−1',()=>setCount(t,n-1),'link'),
+          btn('−1',()=>setCount(t,n-1),'link'),
           btn(asking==='z'+t.id?'هل أنتِ متأكدة؟ اضغطي مرة أخرى':'تصفير',()=>{if(asking==='z'+t.id){asking='';setCount(t,0)}else{asking='z'+t.id;render()}},'link')));
+      // زر كبير، ومعه تراجع يرجّع العدد السابق لو انضغط بالغلط
+      if(!done)card.append(btn('✓ أتممتُه',()=>{(mine.p=mine.p||{})[t.id]=n;setCount(t,t.target)},'main'));
+      else if(mine.p&&mine.p[t.id]!==undefined)card.append(btn('تراجع',()=>{const old=mine.p[t.id];delete mine.p[t.id];setCount(t,old)}));
     }else card.append(btn(done?'تراجع':'✓ أتممتُه',()=>setCount(t,done?0:1),done?'':'main'));
     const marks=rows.map(r=>({r,at:r.l.t[t.id]}));const f=earliest(marks);
     card.append(el('div',{className:'row'},...marks.map(m=>el('span',{className:'who'+(m===f?' first':''),textContent:(m===f?'🥇 ':'')+m.r.name+': '+(m.at?'✓ '+time(m.at):t.target?(m.r.l.c?.[t.id]||0)+' / '+t.target:'لم تُتمّ بعد')}))));
