@@ -38,6 +38,8 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 @media (prefers-reduced-motion:reduce){#party span{animation:none;top:8%}}
 #toasts{position:fixed;top:12px;left:16px;right:16px;z-index:30;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
 #toasts div{background:var(--acc);color:var(--onacc);border-radius:12px;padding:10px 16px}
+.badge{align-self:flex-start;background:var(--soft);color:var(--gold);border:1px solid var(--gold);border-radius:99px;padding:0 10px;font-size:13px;font-weight:700}
+#week{text-align:center}
 </style>
 </head>
 <body>
@@ -48,9 +50,12 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 <p id="msg" class="card">جاري التحميل…</p>
 <form id="nameForm" class="card" hidden><label for="nm">ما اسمكِ؟</label><div class="row"><input id="nm" maxlength="20" required><button class="main">ابدئي</button></div><p class="mut">إذا فتحتِ من جهاز آخر، فاكتبي نفس الاسم بالضبط.</p></form>
 <div id="app" hidden style="display:flex;flex-direction:column;gap:12px">
+<section id="week" class="card" hidden></section>
 <section class="people" id="sum"></section>
 <section id="tasks" style="display:flex;flex-direction:column;gap:12px"></section>
 <form id="add" class="card"><h2>مهمة جديدة</h2><div class="row"><input id="tt" placeholder="اسم المهمة" aria-label="اسم المهمة" maxlength="60" required><input id="tg" type="number" min="1" max="100000" placeholder="العدد (اختياري)" aria-label="العدد"></div><button class="main">أضيفي للجميع</button></form>
+<button type="button" id="histBtn">📅 سجلّ الأيام السابقة</button>
+<section id="hist" hidden style="display:flex;flex-direction:column;gap:12px"></section>
 <button type="button" id="copy" class="main">انسخي الرابط وأرسليه إلى صديقتكِ</button>
 <p class="mut" id="link" style="word-break:break-all;user-select:all"></p>
 <p class="mut">يبدأ اليوم الجديد في الساعة الرابعة فجرًا، ليُحتسب قيام الليل بعد منتصفه ضمن اليوم نفسه.</p>
@@ -141,6 +146,7 @@ function render(){
   party(rows,all);
   $('sum').replaceChildren(...rows.map(r=>el('div',{className:'card'},
     el('h2',{textContent:r.name+(r.id===uid?' (أنتِ)':'')}),
+    ...(stars.includes(r.id)?[el('span',{className:'badge',textContent:'⭐ نجمة الأسبوع'})]:[]),
     el('div',{className:'big',textContent:r.done+' / '+all.length}),
     el('progress',{max:all.length,value:r.done}),
     el('p',{className:r===win?'first':'mut',textContent:r===win?'🥇 أتمّت أولًا '+time(r.at):r.at?'أتمّت '+time(r.at):'لم تُتمّ بعد'}),
@@ -180,6 +186,64 @@ $('editForm').onsubmit=e=>{
   $('editBox').close();
 };
 $('cancel').onclick=()=>$('editBox').close();
+// سجل آخر 30 يومًا: نقرؤه فقط عند الضغط على الزر
+$('histBtn').onclick=async()=>{
+  const box=$('hist');
+  if(!box.hidden){box.hidden=true;$('histBtn').textContent='📅 سجلّ الأيام السابقة';return}
+  box.hidden=false;$('histBtn').textContent='إخفاء السجلّ';
+  box.replaceChildren(el('p',{className:'mut',textContent:'جاري التحميل…'}));
+  try{
+    const from=new Date(Date.parse(day)-30*864e5).toISOString().slice(0,10);
+    const snap=await db.collection('log').where('date','>=',from).get();
+    const old=snap.docs.map(d=>d.data()).filter(l=>l.date<day&&people[l.uid]);
+    const dates=[...new Set(old.map(l=>l.date))].sort().reverse();
+    box.replaceChildren(...dates.map(date=>{
+      const [y,m,d]=date.split('-').map(Number);
+      const end=new Date(y,m-1,d+1,4).getTime();
+      const list=tasks().filter(t=>(t.at||0)<end);
+      const card=el('div',{className:'card'},el('h2',{textContent:new Date(y,m-1,d,12).toLocaleDateString('ar-SA-u-ca-islamic-umalqura',{weekday:'long',day:'numeric',month:'long'})}));
+      for(const l of old.filter(x=>x.date===date)){
+        const done=list.filter(t=>l.t[t.id]).length;
+        card.append(el('p',{className:done===list.length?'first':'',textContent:people[l.uid].name+': '+done+' / '+list.length+(done===list.length?' 🌸':'')}),
+          el('p',{className:'mut',textContent:list.map(t=>(l.t[t.id]?'✅ ':'▫️ ')+t.title+(!l.t[t.id]&&t.target&&l.c[t.id]?' ('+l.c[t.id]+' من '+t.target+')':'')).join(' · ')}));
+      }
+      return card;
+    }));
+    if(!dates.length)box.append(el('p',{className:'card mut',textContent:'لا توجد أيام سابقة مسجّلة بعد.'}));
+  }catch(e){box.replaceChildren(el('p',{className:'card',textContent:'تعذّر تحميل السجلّ. تأكدي من اتصال الإنترنت.'}))}
+};
+// ملتزمة الأسبوع: من الأحد إلى السبت الماضيين
+let stars=[];
+async function weekly(){
+  const today=Date.parse(day),end=today-new Date(today).getUTCDay()*864e5;
+  const iso=ms=>new Date(ms).toISOString().slice(0,10),from=iso(end-7*864e5),to=iso(end);
+  try{
+    const snap=await db.collection('log').where('date','>=',from).get();
+    const week=snap.docs.map(d=>d.data()).filter(l=>l.date<to&&people[l.uid]);
+    const score=Object.keys(people).map(id=>{
+      let full=0,total=0;
+      for(const l of week.filter(x=>x.uid===id)){
+        const [y,m,d]=l.date.split('-').map(Number);
+        const list=tasks().filter(t=>(t.at||0)<new Date(y,m-1,d+1,4).getTime());
+        const done=list.filter(t=>l.t[t.id]).length;
+        total+=done;if(list.length&&done===list.length)full++;
+      }
+      return {id,name:people[id].name,full,total};
+    }).sort((a,b)=>b.full-a.full||b.total-a.total);
+    const top=score[0];
+    const winners=top&&top.total?score.filter(r=>r.full===top.full&&r.total===top.total):[];
+    stars=winners.map(r=>r.id);
+    $('week').hidden=!winners.length;
+    if(winners.length){
+      $('week').replaceChildren(
+        el('p',{className:'mut',textContent:'⭐ نجمة الأسبوع'}),
+        el('h2',{className:'first',textContent:winners.map(r=>r.name).join(' و')}),
+        el('p',{textContent:top.full===7?'التزامٌ تامّ طوال الأسبوع الماضي، لم ينقص يوم':'الأكثر التزامًا في الأسبوع الماضي'}),
+        ...score.map(r=>el('p',{className:'mut',textContent:r.name+': '+r.full+' من 7 أيام كاملة · '+r.total+' مهمة'})));
+    }
+    render();
+  }catch(e){$('week').hidden=true}
+}
 $('add').onsubmit=e=>{e.preventDefault();const title=$('tt').value.trim();if(!title)return;db.collection('tasks').add({title,target:Math.max(0,parseInt($('tg').value)||0),at:Date.now()}).then(()=>$('add').reset(),fail)};
 // نحفظ الاسم ورمز الغرفة في الجهاز
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
@@ -242,7 +306,7 @@ function toast(text){
   const t=document.createElement('div');t.textContent=text;wrap.append(t);setTimeout(()=>t.remove(),6000);
 }
 function party(rows,all){
-  const first=seenDay!==day;if(first){seenDay=day;seen=new Set()}
+  const first=seenDay!==day;if(first){seenDay=day;seen=new Set();weekly()}
   // تنبيه عند إتمام صديقتكِ لمهمة
   for(const r of rows){
     if(r.id===uid)continue;
