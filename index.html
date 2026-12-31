@@ -325,7 +325,9 @@ function party(rows,all){
 </script>
 <script>
 // تذكير الجمعة: من مغرب الخميس إلى مغرب الجمعة
-const LAT=24.71,LNG=46.68; // الرياض
+// المدينة حسب توقيت الجهاز: القاهرة، وإلا الرياض
+const CAIRO=Intl.DateTimeFormat().resolvedOptions().timeZone==='Africa/Cairo';
+const LAT=CAIRO?30.04:24.71,LNG=CAIRO?31.24:46.68;
 function maghrib(dayMs){
   const R=Math.PI/180,sin=d=>Math.sin(d*R),cos=d=>Math.cos(d*R);
   const j=Math.round(dayMs/864e5+2440587.5-2451545)-LNG/360;
@@ -336,8 +338,8 @@ function maghrib(dayMs){
   return (2451545+j+0.0053*sin(M)-0.0069*sin(2*L)+H/360-2440587.5)*864e5;
 }
 function isFriday(now){
-  const local=new Date(now+3*36e5); // توقيت السعودية
-  const wd=local.getUTCDay(),set=maghrib(Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate(),12));
+  const d=new Date(now); // تاريخ الجهاز المحلي
+  const wd=d.getDay(),set=maghrib(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),12));
   return (wd===4&&now>=set)||(wd===5&&now<set);
 }
 const showFriday=()=>{document.getElementById('friday').hidden=!isFriday(Date.now())};
