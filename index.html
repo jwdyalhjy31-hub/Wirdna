@@ -47,6 +47,7 @@ progress{width:100%;height:8px;accent-color:var(--acc)}
 <header><h1>وِرْدنا</h1><p class="mut" id="date"></p></header>
 <div class="row" id="colors"><span class="mut">لونكِ:</span></div>
 
+<aside id="friday" class="card" hidden style="text-align:center;border-color:var(--acc)"><h2>🕌 جمعة مباركة</h2><p>📖 لا تنسَي قراءة سورة الكهف</p><p>🤍 وأكثري من الصلاة على النبي ﷺ</p></aside>
 <p id="msg" class="card">جاري التحميل…</p>
 <form id="nameForm" class="card" hidden><label for="nm">ما اسمكِ؟</label><div class="row"><input id="nm" maxlength="20" required><button class="main">ابدئي</button></div><p class="mut">إذا فتحتِ من جهاز آخر، فاكتبي نفس الاسم بالضبط.</p></form>
 <div id="app" hidden style="display:flex;flex-direction:column;gap:12px">
@@ -321,6 +322,26 @@ function party(rows,all){
   if(mineRow&&mineRow.at)once('wirdna-flower',['🌸','🌷','🌺'],DUAS[n%DUAS.length]+'\n\n'+RIFQA[n%RIFQA.length]);
   nextParty();
 }
+</script>
+<script>
+// تذكير الجمعة: من مغرب الخميس إلى مغرب الجمعة
+const LAT=24.71,LNG=46.68; // الرياض
+function maghrib(dayMs){
+  const R=Math.PI/180,sin=d=>Math.sin(d*R),cos=d=>Math.cos(d*R);
+  const j=Math.round(dayMs/864e5+2440587.5-2451545)-LNG/360;
+  const M=(357.5291+0.98560028*j)%360;
+  const L=(M+1.9148*sin(M)+0.02*sin(2*M)+0.0003*sin(3*M)+282.9372)%360;
+  const dec=Math.asin(sin(L)*sin(23.4397))/R;
+  const H=Math.acos((sin(-0.833)-sin(LAT)*sin(dec))/(cos(LAT)*cos(dec)))/R;
+  return (2451545+j+0.0053*sin(M)-0.0069*sin(2*L)+H/360-2440587.5)*864e5;
+}
+function isFriday(now){
+  const local=new Date(now+3*36e5); // توقيت السعودية
+  const wd=local.getUTCDay(),set=maghrib(Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate(),12));
+  return (wd===4&&now>=set)||(wd===5&&now<set);
+}
+const showFriday=()=>{document.getElementById('friday').hidden=!isFriday(Date.now())};
+showFriday();setInterval(showFriday,60000);document.addEventListener('visibilitychange',showFriday);
 </script>
 </body>
 </html>
